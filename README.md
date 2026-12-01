@@ -1,30 +1,120 @@
-# Challenge final - Securite Reseaux
-# Tasks
+# Challenge final - Securite Reseaux (CTF)
 
-## 🛡️ 1 - **Le Chemin de la Glace (Défensif)**
+Lab CTF reseau deploye avec **Containerlab sur Podman**. Il comprend une infrastructure segmentee
+(VLANs, pare-feu VyOS, switch Open vSwitch), une stack de supervision (Grafana / Loki / Mimir /
+Alloy), des vulnerabilites volontaires et trois flags a recuperer.
 
-> Votre mission : fortifiez une infrastructure et cachez un flag CTF pour défier les attaquants.
-> 
-- [ ]  **Concevoir une infrastructure sécurisée**, avec segmentation réseau, politique de sécurité (firewall, accès, logs, monitoring...).
-- [ ]  **Insérer volontairement une ou deux vulnérabilités** (choisies et documentées) dans un service (ex. SSH, FTP, Web, config, mot de passe, injection, etc.)
-- [ ]  **Cacher le(s) flag(s) CTF** : Le flag doit être caché dans un endroit vulnérable de votre infrastructure. Il peut être dans un fichier non protégé, une page web, ou dans des données non chiffrées.  Le flag doit être clairement identifiable, sous la forme `flag{xxxxxxx}`
+Le projet couvre les trois volets de l'enonce :
 
----
+1. **Defensif** - concevoir l'infrastructure, inserer des vulnerabilites, cacher les flags.
+2. **Offensif** - decouvrir et recuperer les flags.
+3. **Reponse a incident** - detecter, assurer la continuite, remedier.
 
-## 🔥 **2 – Le Chemin du Feu (Offensif)**
+Documentation detaillee dans [`docs/`](docs/index.md).
 
-> Votre mission : découvrir et récupérer le flag CTF caché dans l’infrastructure.
-> 
-- [ ]  **Analyser le réseau** : Réaliser une **reconnaissance réseau** (nmap, enum4linux, gobuster, etc.)
-- [ ]  **Explorer les services** : Identifier les services ouverts et leurs versions, chercher des failles dans les configurations.
-- [ ]  **Exploiter les vulnérabilités** : Vous devez trouver un/des **flag(s) CTF caché** dans un fichier, une variable d’environnement, une page web, ou autre endroit vulnérable.
-- [ ]  **Récupérer le flag** : Le flag doit être clairement identifiable, sous la forme `flag{xxxxxxx}`, et peut être dans des fichiers texte ou un script mal protégé.
+## Schema de l'infrastructure
 
----
+![Topologie](docs/schemas/out/topologie.png)
 
-## **⚔️ 3 – Le Chemin du Guerrier (Réponse à incident)**
+Routeur sur un baton : VyOS route entre trois VLANs portes par un switch Open vSwitch.
 
-> Votre mission : Mettre en place stratégie de remédiation
-> 
-- [ ]  Proposer un plan de continuité / reprise après incident
-- [ ]  Mise en place d’alarmes (détections d’incidents)
+| VLAN | Nom   | Sous-reseau     | Noeuds |
+|------|-------|-----------------|--------|
+| 10   | users | 10.10.10.0/24   | attacker |
+| 20   | admin | 10.10.20.0/24   | grafana, loki, mimir, alloy |
+| 100  | dmz   | 10.10.100.0/24  | web, bastion |
+
+(Si l'image n'apparait pas, compiler les schemas : `make schemas`.)
+
+## Prerequis
+
+Sur la machine hote (NixOS recommande) :
+
+- **Podman** avec le socket API actif (requis par containerlab) ;
+- **Open vSwitch** (module noyau `openvswitch` charge) ;
+- **Containerlab** ;
+- l'image **VyOS >= 1.5** importee localement sous le tag `vyos:1.5`
+  (voir la [doc containerlab VyOS](https://containerlab.dev/manual/kinds/vyosnetworks_vyos/)).
+
+Le `flake.nix` fournit le tout :
+
+```
+nix develop            # devShell avec containerlab, ovs, mmdc, nmap, gobuster, dpkg...
+```
+
+Un module NixOS `nixosModules.ctf-lab` active podman et openvswitch sur la machine hote
+(a importer dans la configuration systeme).
+
+> Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` pour ces operations.
+> Les images custom sont construites dans le stockage root (`sudo podman`) pour etre vues par
+> containerlab.
+
+## Lancement
+
+```
+nix develop            # entre dans l'environnement
+make deploy            # construit les images, cree l'OVS, deploie, applique VLANs + IP
+```
+
+Verification rapide :
+
+```
+make shell-attacker    # shell dans le poste attaquant
+make attack            # enchaine la chaine d'attaque et affiche les trois flags
+```
+
+Acces aux interfaces (depuis l'hote) :
+
+- Grafana : http://localhost:3000 (admin / admin)
+- Web (verification) : http://localhost:8080
+- Bastion (verification) : `ssh deploy@localhost -p 2222`
+
+Arret :
+
+```
+make destroy           # detruit le lab et supprime le pont OVS
+```
+
+## Attaque et flags
+
+Voir [`docs/02-attaque.md`](docs/02-attaque.md). Les scripts sont dans `attack/` et montes dans le
+conteneur attacker sous `/opt/attack`.
+
+Trois flags au format `flag{...}` : un sur le web (path traversal), un sur le bastion (identifiants
+fuites), un en root (privesc sudo).
+
+## Structuration du projet
+
+```
+flake.nix                 devShell + module NixOS (outils de deploiement et d'attaque)
+Makefile                  deploiement, acces aux noeuds, compilation des schemas
+README.md                 ce fichier
+lab/
+  ctf.clab.yml            topologie containerlab (podman)
+  scripts/
+    ovs-setup.sh          cree le pont OVS (avant deploiement)
+    post-deploy.sh        applique les VLANs et les IP (apres deploiement)
+  vyos/config.boot        routage, NAT, pare-feu VyOS
+  web/                    serveur nginx + depot apt + paquet backdoore (Dockerfile, nginx.conf...)
+  bastion/                bastion Alpine SSH (Dockerfile, sshd_config, sudoers, entrypoint)
+  attacker/               poste offensif (Dockerfile)
+  monitoring/
+    grafana/              provisioning (datasources, dashboards, alertes) + dashboards
+    loki/                 configuration Loki
+    mimir/                configuration Mimir
+    alloy/                configuration Alloy (collecteur syslog)
+attack/
+  01_recon.sh 02_enum_web.sh 03_exploit_web.sh 04_bastion.sh
+  00_run_all.sh lib.sh wordlist.txt
+docs/
+  index.md                sommaire
+  01-conception.md        conception de l'infra et vulnerabilites
+  02-attaque.md           plan d'attaque
+  03-reponse-incident.md  detection, PCA/PRA, remediation
+  schemas/                sources Mermaid (.mmd) + PNG compiles (out/)
+```
+
+## Avertissement
+
+Infrastructure volontairement vulnerable, a usage pedagogique uniquement. A deployer dans un
+environnement isole (pas d'exposition sur un reseau de production ou public).

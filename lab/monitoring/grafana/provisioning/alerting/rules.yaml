@@ -1,0 +1,129 @@
+# Regles d'alerte provisionnees (alertes unifiees Grafana, source Loki).
+# Chaque regle compte des evenements sur 5 minutes et declenche au-dela d'un seuil.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: ctf-detection
+    folder: CTF
+    interval: 1m
+    rules:
+      # 1. Force brute SSH : trop d'echecs d'authentification sur le bastion.
+      - uid: ctf-ssh-bruteforce
+        title: Force brute SSH sur le bastion
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: critical
+          phase: acces-initial
+        annotations:
+          summary: Nombre eleve d'echecs d'authentification SSH (force brute probable).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "Failed password" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [10] }
+
+      # 2. Scan / enumeration web : pic de reponses 404.
+      - uid: ctf-web-scan
+        title: Scan ou enumeration du serveur web
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: warning
+          phase: reconnaissance
+        annotations:
+          summary: Pic de reponses HTTP 404 (scan nmap ou enumeration de repertoires).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "nginx_access" |= " 404 " [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [30] }
+
+      # 3. Path traversal : motif ".." dans les acces nginx.
+      - uid: ctf-path-traversal
+        title: Tentative de path traversal sur le serveur web
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: critical
+          phase: exploitation
+        annotations:
+          summary: Motif de remontee de repertoire (..) detecte dans les acces web.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "nginx_access" |~ "\\.\\." [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      # 4. Telechargement du paquet backdoore.
+      - uid: ctf-backdoor-download
+        title: Telechargement du paquet apt backdoore
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: critical
+          phase: exploitation
+        annotations:
+          summary: Le paquet apt-helper backdoore a ete telecharge depuis le depot.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "apt-helper_1.0_all.deb" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

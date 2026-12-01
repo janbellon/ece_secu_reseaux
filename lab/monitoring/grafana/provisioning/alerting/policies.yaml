@@ -1,0 +1,10 @@
+# Politique de notification : route toutes les alertes vers le point de contact du lab.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: ctf-webhook
+    group_by: ["alertname"]
+    group_wait: 10s
+    group_interval: 30s
+    repeat_interval: 1h

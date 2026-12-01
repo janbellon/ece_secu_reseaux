@@ -1,0 +1,18 @@
+# Sources de donnees provisionnees automatiquement au demarrage de Grafana.
+apiVersion: 1
+
+datasources:
+  # Logs collectes par Alloy.
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://10.10.20.11:3100
+    isDefault: true
+
+  # Metriques (Mimir expose une API compatible Prometheus).
+  - name: Mimir
+    uid: mimir
+    type: prometheus
+    access: proxy
+    url: http://10.10.20.12:9009/prometheus

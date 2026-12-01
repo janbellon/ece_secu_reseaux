@@ -1,0 +1,12 @@
+# Fichier interne de l'equipe de deploiement - NE PAS EXPOSER
+# (place volontairement hors de la racine web, mais atteignable par le path traversal)
+
+flag{gl4ce_alias_tr4versal_dmz}
+
+# Compte de service utilise pour deployer les paquets sur le bastion SSH.
+# Reutilisation de mot de passe : ces identifiants ouvrent aussi la session SSH.
+service  : deploiement automatique des paquets
+hote     : 10.10.100.20   (bastion, VLAN DMZ)
+port     : 22
+user     : deploy
+password : S3rv1ceD3ploy2026

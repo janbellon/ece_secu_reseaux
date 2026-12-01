@@ -1,0 +1,14 @@
+# Point de contact des alertes.
+# Webhook local : en lab les alertes sont surtout visibles dans l'interface Alerting
+# de Grafana ; le webhook sert de point de livraison symbolique.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ctf-webhook
+    receivers:
+      - uid: ctf-webhook-1
+        type: webhook
+        settings:
+          url: http://127.0.0.1:9099/ctf-alert
+          httpMethod: POST

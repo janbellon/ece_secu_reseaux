@@ -1,0 +1,12 @@
+index.html
+repo
+files
+secret
+admin
+backup
+backups
+server-status
+robots.txt
+.git
+uploads
+packages

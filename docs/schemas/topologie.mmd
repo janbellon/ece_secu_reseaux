@@ -1,0 +1,30 @@
+%% Topologie physique/logique du lab CTF
+graph TD
+    GW["VyOS gw<br/>routeur / pare-feu / NAT"]
+    OVS["Open vSwitch br-ctf<br/>VLANs 10 / 20 / 100"]
+
+    GW ---|trunk 10,20,100| OVS
+
+    subgraph USERS["VLAN 10 - users (10.10.10.0/24)"]
+        ATT["attacker<br/>10.10.10.10"]
+    end
+
+    subgraph ADMIN["VLAN 20 - admin (10.10.20.0/24)"]
+        GRAF["grafana<br/>10.10.20.10"]
+        LOKI["loki<br/>10.10.20.11"]
+        MIM["mimir<br/>10.10.20.12"]
+        ALL["alloy<br/>10.10.20.13"]
+    end
+
+    subgraph DMZ["VLAN 100 - dmz (10.10.100.0/24)"]
+        WEB["web nginx<br/>10.10.100.10"]
+        BAS["bastion ssh<br/>10.10.100.20"]
+    end
+
+    OVS --- ATT
+    OVS --- GRAF
+    OVS --- LOKI
+    OVS --- MIM
+    OVS --- ALL
+    OVS --- WEB
+    OVS --- BAS

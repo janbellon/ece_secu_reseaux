@@ -1,0 +1,22 @@
+%% Chaine de collecte et de supervision
+flowchart LR
+    WEB["web nginx<br/>access/error log -> syslog"]
+    BAS["bastion<br/>sshd/auth -> syslog"]
+    GW["vyos<br/>pare-feu -> syslog"]
+
+    ALL["Alloy<br/>recepteur syslog 1514"]
+    LOKI["Loki<br/>stockage logs"]
+    MIM["Mimir<br/>stockage metriques"]
+    GRAF["Grafana<br/>dashboards + alertes"]
+
+    WEB -->|syslog 1514| ALL
+    BAS -->|syslog 1514| ALL
+    GW  -->|syslog 1514| ALL
+
+    ALL -->|push logs| LOKI
+    ALL -->|remote_write metriques| MIM
+
+    LOKI --> GRAF
+    MIM --> GRAF
+
+    GRAF -->|alertes| AL["Alarmes :<br/>scan, traversal, brute force SSH,<br/>download backdoor"]

@@ -1,0 +1,4 @@
+# Regle sudo volontairement dangereuse (narratif CVE-2026-123158).
+# Le compte de service peut lancer find en tant que root sans mot de passe.
+# find permet d'executer une commande arbitraire (-exec), donc d'obtenir un shell root.
+deploy ALL=(ALL) NOPASSWD: /usr/bin/find

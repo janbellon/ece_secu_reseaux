@@ -1,0 +1,12 @@
+# Fournisseur de tableaux de bord : charge les fichiers JSON du repertoire.
+apiVersion: 1
+
+providers:
+  - name: ctf
+    orgId: 1
+    folder: CTF
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards
