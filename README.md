@@ -30,27 +30,98 @@ d'une PKI locale auto-signee (`make pki`).
 
 (Si l'image n'apparait pas, compiler les schemas : `make schemas`.)
 
-## Prerequis
+## Deploiement
 
-Sur la machine hote (NixOS recommande) :
+### Prerequis communs
 
-- **Podman** avec le socket API actif. Containerlab (>= 0.78) n'a plus de runtime podman : il
-  utilise son runtime docker, branche sur l'API compatible Docker de podman
+Quelle que soit la distribution, l'hote doit fournir :
+
+- **Podman** (rootful) avec le socket API actif. Containerlab (>= 0.78) n'a plus de runtime podman :
+  il utilise son runtime docker, branche sur l'API compatible Docker de podman
   (`DOCKER_HOST=unix:///run/podman/podman.sock`, fixe par le Makefile) ;
-- **Open vSwitch** (module noyau `openvswitch` charge) ;
-- **Containerlab** ;
+- une commande **`docker`** (containerlab l'appelle pour ouvrir le CLI VyOS) : le paquet
+  `podman-docker` / l'option `dockerCompat` suffit, Docker Engine n'est pas necessaire ;
+- **Open vSwitch** (service actif, modules noyau `openvswitch` et `8021q` charges) ;
+- **Containerlab** >= 0.78 ;
+- `iptables`, `iproute2`, `openssl`, `make` ;
 - l'image **VyOS 1.5** (`localhost/vyos:1.5`). Il n'en existe pas de publique : telecharger une ISO
   VyOS 1.5 (rolling, https://vyos.net/get/nightly-builds/) puis `make vyos-image ISO=vyos.iso`, qui
   importe son systeme de fichiers dans podman.
 
-Le `flake.nix` fournit le tout :
+> Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` en lui transmettant le
+> `PATH` courant (outils installes hors de `/usr/bin` toujours accessibles en root). Les images
+> custom sont construites dans le stockage root (`sudo podman`) pour etre vues par containerlab.
+
+### 1. Linux (Debian / Ubuntu)
+
+Cible : Debian 13 (trixie) ou Ubuntu 24.04 (procedure non encore validee sur une machine reelle).
+Debian 12 fournit un podman 4.3 ancien : preferer une distribution plus recente.
+
+**Paquets** :
 
 ```
-nix develop            # devShell avec containerlab, ovs, iptables, mmdc...
+sudo apt update
+sudo apt install -y podman podman-docker netavark aardvark-dns \
+  openvswitch-switch iptables iproute2 openssl make git curl
+```
+
+Verifier que podman utilise bien netavark (le Makefile cree le reseau de gestion avec
+`--interface-name`) :
+
+```
+sudo podman info --format '{{.Host.NetworkBackend}}'    # doit afficher : netavark
+```
+
+**Containerlab** (script officiel, ou depot apt `https://netdevops.fury.site/apt/`) :
+
+```
+bash -c "$(curl -sL https://get.containerlab.dev)"
+containerlab version                                     # >= 0.78
+```
+
+**Services et modules noyau** :
+
+```
+sudo systemctl enable --now podman.socket openvswitch-switch
+printf 'openvswitch\n8021q\n' | sudo tee /etc/modules-load.d/ctf-lab.conf
+sudo modprobe -a openvswitch 8021q
+```
+
+Verifier : `systemctl status podman.socket openvswitch-switch`, `ls -l /run/podman/podman.sock`
+et `sudo ovs-vsctl show`.
+
+**Outils optionnels** : `sudo apt install yamllint shellcheck` pour `make lint`, et
+`sudo npm install -g @mermaid-js/mermaid-cli` pour `make schemas` (les PNG sont deja versionnes).
+
+**Image VyOS** :
+
+```
+make vyos-image ISO=~/Telechargements/vyos-1.5-rolling-amd64.iso
+```
+
+Ensuite, depuis la racine du depot :
+
+```
+export DOCKER_HOST=unix:///run/podman/podman.sock   # pour lancer containerlab a la main
+make deploy
+```
+
+> Si Docker Engine est deja installe, le desactiver (`sudo systemctl disable --now docker.socket
+> docker`) : le paquet `podman-docker` le remplace, et les regles iptables de Docker (politique
+> `FORWARD` a `DROP`) peuvent bloquer le trafic des ponts du lab.
+
+### 2. NixOS
+
+Le `flake.nix` fournit un devShell avec les clients (containerlab, ovs, iptables, openssl, mmdc,
+yamllint, shellcheck) :
+
+```
+nix develop
 ```
 
 Le devShell ne fournit que les clients. Les services (podman avec son socket, Open vSwitch) doivent
-tourner sur l'hote : importer le module `nixosModules.ctf-lab` dans la configuration NixOS.
+tourner sur l'hote : importer le module `nixosModules.ctf-lab` dans la configuration NixOS. Podman
+doit venir du systeme, car containerlab passe par son socket.
 
 ```nix
 # flake.nix de la machine
@@ -77,22 +148,24 @@ systemd.tmpfiles.rules = [ "L+ /lib/modules - - - - /run/booted-system/kernel-mo
 
 puis `sudo nixos-rebuild switch` et verifier `systemctl status ovsdb vswitchd podman.socket`.
 
-> Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` en lui transmettant le
-> `PATH` courant, pour que les outils de `nix develop` restent accessibles en root. Podman doit venir
-> du systeme (module `nixosModules.ctf-lab`), car containerlab passe par son socket.
-> Les images custom sont construites dans le stockage root (`sudo podman`) pour etre vues par
-> containerlab.
+Ensuite :
+
+```
+nix develop            # entre dans l'environnement
+make vyos-image ISO=chemin/vers/vyos.iso
+make deploy
+```
 
 ## Lancement
 
 ```
-nix develop            # entre dans l'environnement
 make deploy            # PKI si absente, images, OVS, deploiement, VLANs + IP
 ```
 
-`make deploy` lance `make pki` au besoin : CA racine dans `lab/pki/ca.crt` (generee une fois) et
-certificat HAProxy pour les deux domaines. Ce repertoire contient des cles privees et n'est pas
-versionne.
+`make deploy` verifie d'abord les prerequis (image VyOS, commande `docker`, `/lib/modules`,
+`/etc/hosts` modifiable), puis lance `make pki` au besoin : CA racine dans `lab/pki/ca.crt`
+(generee une fois) et certificat HAProxy pour les deux domaines. Ce repertoire contient des cles
+privees et n'est pas versionne.
 
 Verification rapide :
 
@@ -105,8 +178,8 @@ make attack            # enchaine la chaine d'attaque et affiche les trois flags
 Les domaines du lab sont listes dans `lab/hosts.ctf`. `make post-deploy` les ajoute directement
 aux `/etc/hosts` : dans chaque conteneur avec les adresses des VLANs, et sur l'hote avec les adresses
 du reseau de gestion (172.30.0.230 pour le load balancer, 172.30.0.220 pour le bastion, fixees par
-`mgmt-ipv4`). `make destroy` les retire de l'hote. Un `nixos-rebuild` regenere `/etc/hosts` et efface ces
-entrees : relancer alors `make post-deploy`.
+`mgmt-ipv4`). `make destroy` les retire de l'hote. Sur NixOS, un `nixos-rebuild` regenere
+`/etc/hosts` et efface ces entrees : relancer alors `make post-deploy`.
 
 Acces depuis l'hote uniquement, directement par le reseau de gestion (aucun port publie), une fois
 `lab/pki/ca.crt` importee dans le navigateur (sinon avertissement de certificat) :
