@@ -3,4 +3,4 @@ Notes de l'equipe d'exploitation
 
 - Pensez a ne plus stocker de secrets dans le dossier de l'equipe.
 - Les anciens identifiants ont ete deplaces dans un dossier "secret" a cote du partage.
-- Mettre a jour apt-helper depuis le depot /repo/.
+- Mettre a jour apt-helper depuis le depot apt.ctf.local (/debian/).

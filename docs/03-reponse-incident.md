@@ -16,7 +16,9 @@ Alerting). Le tableau de bord `CTF - Securite / Detection` affiche les memes sig
 | Acces initial (force brute) | echecs d'authentification SSH | Force brute SSH sur le bastion |
 | Elevation de privileges | `USER=root ; COMMAND=` dans les logs sudo | Commande sudo executee en root |
 
-Toutes les sources envoient leurs logs en syslog vers Alloy, qui les transmet a Loki. Les requetes
+Toutes les sources (nginx, HAProxy, bastion, VyOS) envoient leurs logs en syslog vers Alloy, qui
+les transmet a Loki. nginx journalise l'adresse du vrai client transmise par HAProxy
+(`X-Forwarded-For`), ce qui garde les alertes web exploitables derriere le load balancer. Les requetes
 LogQL comptent les evenements sur une fenetre de 5 minutes. Une erreur d'evaluation (Loki
 indisponible) place la regle en erreur au lieu de la laisser au vert.
 
@@ -72,8 +74,10 @@ location /files/ {
 
 ### V2 - Depot apt backdoore
 
-- Signer le depot (GPG) et verifier les signatures cote clients.
-- Controler l'integrite des paquets (hash connus, chaine de build maitrisee).
+- Le depot est deja signe (GPG) et les clients verifient la signature, mais cela ne suffit pas :
+  la signature est produite par la chaine de build compromise. Il faut proteger la cle de
+  signature (hors du serveur de build, idealement sur HSM) et rendre les builds reproductibles.
+- Controler l'integrite des paquets (hash connus, revue des scripts de maintenance `postinst`).
 - Restreindre l'acces au depot et activer la journalisation des telechargements.
 
 ### V3 - Bastion SSH

@@ -7,4 +7,4 @@ hote     : 10.10.100.20   (bastion, VLAN DMZ)
 port     : 22
 user     : deploy
 password : retire de ce fichier, il est desormais embarque dans le paquet
-           apt-helper du depot /repo/ (script de post-installation)
+           apt-helper du depot apt.ctf.local (script de post-installation)

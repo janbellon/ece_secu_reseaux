@@ -9,6 +9,8 @@ interfaces {
     }
     ethernet eth1 {
         description "trunk vers OVS"
+        /* Identique aux liens containerlab (mtu: 1500 dans ctf.clab.yml) */
+        mtu 1500
         vif 10 {
             address 10.10.10.1/24
             description "users"
@@ -61,7 +63,7 @@ firewall {
                     state established
                     state related
                 }
-                /* users -> dmz : web et SSH du bastion */
+                /* users -> dmz : load balancer (HTTP/HTTPS) */
                 rule 100 {
                     action accept
                     inbound-interface {
@@ -72,7 +74,23 @@ firewall {
                     }
                     protocol tcp
                     destination {
-                        port 22,80,443
+                        address 10.10.100.30
+                        port 80,443
+                    }
+                }
+                /* users -> dmz : SSH du bastion */
+                rule 110 {
+                    action accept
+                    inbound-interface {
+                        name eth1.10
+                    }
+                    outbound-interface {
+                        name eth1.100
+                    }
+                    protocol tcp
+                    destination {
+                        address 10.10.100.20
+                        port 22
                     }
                 }
                 /* dmz -> admin : syslog vers Alloy uniquement */
@@ -88,6 +106,24 @@ firewall {
                     destination {
                         address 10.10.20.13
                         port 1514
+                    }
+                }
+                /* dmz -> admin : HAProxy vers Grafana */
+                rule 210 {
+                    action accept
+                    inbound-interface {
+                        name eth1.100
+                    }
+                    outbound-interface {
+                        name eth1.20
+                    }
+                    protocol tcp
+                    source {
+                        address 10.10.100.30
+                    }
+                    destination {
+                        address 10.10.20.10
+                        port 3000
                     }
                 }
                 rule 300 {
@@ -108,6 +144,15 @@ firewall {
 
 system {
     host-name vyos-gw
+    /* containerlab ouvre son CLI par "docker exec ... su - admin" : compte */
+    /* indispensable. Aucun service ssh, il n'est donc pas joignable en reseau. */
+    login {
+        user admin {
+            authentication {
+                plaintext-password "bvwX9uO59HGrmNafroB9D1QC"
+            }
+        }
+    }
     syslog {
         remote 10.10.20.13 {
             facility all {

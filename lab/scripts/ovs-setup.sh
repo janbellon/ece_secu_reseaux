@@ -6,6 +6,16 @@ set -euo pipefail
 
 BRIDGE="br-ctf"
 
+if ! ovs-vsctl --timeout=5 show >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+[!] Open vSwitch ne tourne pas sur l'hote (db.sock absent).
+    NixOS : activer virtualisation.vswitch.enable = true (ou importer
+    nixosModules.ctf-lab), puis sudo nixos-rebuild switch.
+    Verifier : systemctl status ovsdb vswitchd
+EOF
+  exit 1
+fi
+
 if ! ovs-vsctl br-exists "$BRIDGE"; then
   ovs-vsctl add-br "$BRIDGE"
 fi

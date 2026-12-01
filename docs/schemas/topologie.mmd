@@ -17,7 +17,8 @@ graph TD
     end
 
     subgraph DMZ["VLAN 100 - dmz (10.10.100.0/24)"]
-        WEB["web nginx<br/>10.10.100.10"]
+        LB["lb HAProxy<br/>10.10.100.30<br/>apt.ctf.local / grafana.ctf.local"]
+        WEB["web nginx + depot apt<br/>10.10.100.10"]
         BAS["bastion ssh<br/>10.10.100.20"]
     end
 
@@ -26,5 +27,10 @@ graph TD
     OVS --- LOKI
     OVS --- MIM
     OVS --- ALL
+    OVS --- LB
     OVS --- WEB
     OVS --- BAS
+
+    HOST["hote<br/>172.30.0.1 (reseau mgmt)"] -.->|"172.30.0.230:443"| LB
+    LB -.->|apt.ctf.local| WEB
+    LB -.->|"grafana.ctf.local (admin)"| GRAF

@@ -21,6 +21,7 @@
             containerlab
             openvswitch
             iptables       # filtrage de eth0 dans les noeuds (post-deploy.sh)
+            openssl        # make pki
             mermaid-cli
             yamllint
             shellcheck
@@ -28,7 +29,8 @@
           ];
 
           shellHook = ''
-            export CLAB_RUNTIME=podman
+            # containerlab n'a plus de runtime podman : API Docker du socket podman.
+            export DOCKER_HOST=unix:///run/podman/podman.sock
             echo "make deploy | make attack | make destroy"
           '';
         };
@@ -42,8 +44,9 @@
           dockerCompat = true;
           defaultNetwork.settings.dns_enabled = true;
         };
-        # Socket API utilise par containerlab.
+        # API compatible Docker utilisee par containerlab (runtime docker).
         systemd.sockets.podman.wantedBy = [ "sockets.target" ];
+        virtualisation.podman.dockerSocket.enable = true;
 
         virtualisation.vswitch.enable = true;
 
@@ -55,6 +58,16 @@
         ];
 
         boot.kernelModules = [ "openvswitch" "8021q" "veth" ];
+
+        # containerlab ecrit ses entrees dans /etc/hosts (deploy/destroy) : copie
+        # modifiable au lieu d'un lien vers le store, regeneree a chaque rebuild.
+        # post-deploy.sh y ajoute aussi les domaines du lab (lab/hosts.ctf).
+        environment.etc.hosts.mode = "0644";
+
+        # containerlab monte /lib/modules dans VyOS, chemin absent sur NixOS.
+        systemd.tmpfiles.rules = [
+          "L+ /lib/modules - - - - /run/booted-system/kernel-modules/lib/modules"
+        ];
       };
     };
 }

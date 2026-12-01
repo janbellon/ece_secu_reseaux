@@ -10,6 +10,9 @@ info "Hotes actifs dans 10.10.100.0/24"
 nmap -sn 10.10.100.0/24
 
 info "Ports et versions des cibles"
-nmap -sV -p- --open "$WEB" "$BASTION"
+nmap -sV -p- --open "$LB" "$BASTION"
 
-ok "Cibles : web=$WEB (80/tcp), bastion=$BASTION (22/tcp)"
+info "Noms servis par le certificat TLS du load balancer"
+nmap -p 443 --script ssl-cert "$LB" | grep -i 'subject alternative name' || true
+
+ok "Cibles : $LB (HAProxy 80/443 : apt.ctf.local, grafana.ctf.local), bastion $BASTION (22/tcp)"

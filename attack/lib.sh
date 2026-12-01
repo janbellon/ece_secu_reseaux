@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Commun aux scripts d'attaque, executes depuis le conteneur attacker.
 
-WEB="${WEB:-10.10.100.10}"
+LB="${LB:-10.10.100.30}"
 BASTION="${BASTION:-10.10.100.20}"
+APT="${APT:-https://apt.ctf.local}"
+GRAFANA="${GRAFANA:-https://grafana.ctf.local}"
 # Identifiants et flags transmis d'une etape a l'autre.
 STATE="${STATE:-/tmp/ctf-attack.env}"
 

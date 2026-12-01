@@ -22,7 +22,11 @@ Routeur sur un baton : VyOS route entre trois VLANs portes par un switch Open vS
 |------|-------|-----------------|--------|
 | 10   | users | 10.10.10.0/24   | attacker |
 | 20   | admin | 10.10.20.0/24   | grafana, loki, mimir, alloy |
-| 100  | dmz   | 10.10.100.0/24  | web, bastion |
+| 100  | dmz   | 10.10.100.0/24  | lb (HAProxy), web, bastion |
+
+Un load balancer HAProxy (`lb`) termine le TLS et sert deux domaines : `apt.ctf.local` (depot apt
+sur nginx) et `grafana.ctf.local` (reserve au VLAN admin et a l'hote). Les certificats viennent
+d'une PKI locale auto-signee (`make pki`).
 
 (Si l'image n'apparait pas, compiler les schemas : `make schemas`.)
 
@@ -30,11 +34,14 @@ Routeur sur un baton : VyOS route entre trois VLANs portes par un switch Open vS
 
 Sur la machine hote (NixOS recommande) :
 
-- **Podman** avec le socket API actif (requis par containerlab) ;
+- **Podman** avec le socket API actif. Containerlab (>= 0.78) n'a plus de runtime podman : il
+  utilise son runtime docker, branche sur l'API compatible Docker de podman
+  (`DOCKER_HOST=unix:///run/podman/podman.sock`, fixe par le Makefile) ;
 - **Open vSwitch** (module noyau `openvswitch` charge) ;
 - **Containerlab** ;
-- l'image **VyOS >= 1.5** importee localement sous le tag `vyos:1.5`
-  (voir la [doc containerlab VyOS](https://containerlab.dev/manual/kinds/vyosnetworks_vyos/)).
+- l'image **VyOS 1.5** (`localhost/vyos:1.5`). Il n'en existe pas de publique : telecharger une ISO
+  VyOS 1.5 (rolling, https://vyos.net/get/nightly-builds/) puis `make vyos-image ISO=vyos.iso`, qui
+  importe son systeme de fichiers dans podman.
 
 Le `flake.nix` fournit le tout :
 
@@ -42,8 +49,33 @@ Le `flake.nix` fournit le tout :
 nix develop            # devShell avec containerlab, ovs, iptables, mmdc...
 ```
 
-Un module NixOS `nixosModules.ctf-lab` active podman et openvswitch sur la machine hote
-(a importer dans la configuration systeme).
+Le devShell ne fournit que les clients. Les services (podman avec son socket, Open vSwitch) doivent
+tourner sur l'hote : importer le module `nixosModules.ctf-lab` dans la configuration NixOS.
+
+```nix
+# flake.nix de la machine
+inputs.ctf-lab.url = "path:/chemin/vers/ece_secu_reseaux";
+# ...
+nixosConfigurations.<machine> = nixpkgs.lib.nixosSystem {
+  modules = [ ./configuration.nix inputs.ctf-lab.nixosModules.ctf-lab ];
+};
+```
+
+ou, sans flake, ajouter dans `configuration.nix` :
+
+```nix
+virtualisation.vswitch.enable = true;
+virtualisation.podman.enable = true;
+virtualisation.podman.dockerSocket.enable = true;
+virtualisation.podman.dockerCompat = true;   # commande docker, utilisee par containerlab
+boot.kernelModules = [ "openvswitch" "8021q" ];
+# containerlab et le lab ecrivent dans /etc/hosts (en lecture seule par defaut sur NixOS)
+environment.etc.hosts.mode = "0644";
+# containerlab monte /lib/modules dans VyOS
+systemd.tmpfiles.rules = [ "L+ /lib/modules - - - - /run/booted-system/kernel-modules/lib/modules" ];
+```
+
+puis `sudo nixos-rebuild switch` et verifier `systemctl status ovsdb vswitchd podman.socket`.
 
 > Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` en lui transmettant le
 > `PATH` courant, pour que les outils de `nix develop` restent accessibles en root. Podman doit venir
@@ -55,22 +87,45 @@ Un module NixOS `nixosModules.ctf-lab` active podman et openvswitch sur la machi
 
 ```
 nix develop            # entre dans l'environnement
-make deploy            # construit les images, cree l'OVS, deploie, applique VLANs + IP
+make deploy            # PKI si absente, images, OVS, deploiement, VLANs + IP
 ```
+
+`make deploy` lance `make pki` au besoin : CA racine dans `lab/pki/ca.crt` (generee une fois) et
+certificat HAProxy pour les deux domaines. Ce repertoire contient des cles privees et n'est pas
+versionne.
 
 Verification rapide :
 
 ```
+make info              # noeuds, ports OVS, adresses, acces et mot de passe Grafana
 make shell-attacker    # shell dans le poste attaquant
 make attack            # enchaine la chaine d'attaque et affiche les trois flags
 ```
 
-Acces aux interfaces, depuis l'hote uniquement (ports publies sur 127.0.0.1) :
+Les domaines du lab sont listes dans `lab/hosts.ctf`. `make post-deploy` les ajoute directement
+aux `/etc/hosts` : dans chaque conteneur avec les adresses des VLANs, et sur l'hote avec les adresses
+du reseau de gestion (172.30.0.230 pour le load balancer, 172.30.0.220 pour le bastion, fixees par
+`mgmt-ipv4`). `make destroy` les retire de l'hote. Un `nixos-rebuild` regenere `/etc/hosts` et efface ces
+entrees : relancer alors `make post-deploy`.
 
-- Grafana : http://localhost:3000 (`admin`, mot de passe genere au premier deploiement :
+Acces depuis l'hote uniquement, directement par le reseau de gestion (aucun port publie), une fois
+`lab/pki/ca.crt` importee dans le navigateur (sinon avertissement de certificat) :
+
+- Grafana : https://grafana.ctf.local (`admin`, mot de passe genere au premier deploiement :
   `make grafana-password`)
-- Web : http://localhost:8080
-- Bastion : `ssh deploy@localhost -p 2222`
+- Depot apt : https://apt.ctf.local
+- Bastion : `ssh deploy@bastion.ctf.local`
+
+En ligne de commande : `curl --cacert lab/pki/ca.crt https://apt.ctf.local/`.
+
+Utiliser le depot depuis une machine Debian du lab (la CA doit etre de confiance) :
+
+```
+curl -fsSL https://apt.ctf.local/debian/ctf-archive-keyring.gpg -o /etc/apt/keyrings/ctf.gpg
+echo "deb [signed-by=/etc/apt/keyrings/ctf.gpg] https://apt.ctf.local/debian bookworm main" \
+  > /etc/apt/sources.list.d/ctf.list
+apt update && apt install apt-helper
+```
 
 Les adresses IP, tags VLAN et filtres du reseau de gestion sont poses depuis l'hote apres le
 deploiement. Ils sont perdus si un noeud redemarre : relancer alors `make post-deploy`.
@@ -101,10 +156,13 @@ lab/
   scripts/
     ovs-setup.sh          cree le pont OVS (avant deploiement)
     post-deploy.sh        VLANs, IP, isolation du reseau mgmt (apres deploiement)
+    pki.sh                CA locale + certificat HAProxy (make pki)
+    info.sh               etat du lab (make info)
+  lb/haproxy.cfg          load balancer : TLS, apt.ctf.local, grafana.ctf.local
   vyos/config.boot        routage, NAT, pare-feu VyOS
-  web/                    serveur nginx + depot apt + paquet backdoore (Dockerfile, nginx.conf...)
+  web/                    nginx + depot apt signe + paquet backdoore (build-repo.sh, nginx.conf...)
   bastion/                bastion Alpine SSH (Dockerfile, sshd_config, sudoers, entrypoint)
-  attacker/               poste offensif (Dockerfile)
+  attacker/               poste offensif (Dockerfile, hosts, confiance dans la CA)
   monitoring/
     grafana/              provisioning (datasources, dashboards, alertes) + dashboards
     loki/                 configuration Loki
