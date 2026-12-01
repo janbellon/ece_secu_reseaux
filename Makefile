@@ -1,13 +1,12 @@
 # Containerlab et OVS demandent root : les images sont construites dans le
 # stockage root pour etre visibles par containerlab.
+# Les recettes sont en sh POSIX (pas de /bin/bash sur NixOS). sudo recoit le
+# PATH courant, sinon les outils de la devShell nix sont introuvables en root.
 
-SHELL := /bin/bash
-
-export CLAB_RUNTIME := podman
-
-PODMAN      ?= sudo podman
-CLAB        ?= sudo -E containerlab
-OVS         ?= sudo ovs-vsctl
+SUDO        ?= sudo env "PATH=$(PATH)" CLAB_RUNTIME=podman
+PODMAN      ?= $(SUDO) podman
+CLAB        ?= $(SUDO) containerlab
+OVS         ?= $(SUDO) ovs-vsctl
 TOPO        := ctf.clab.yml
 LABDIR      := lab
 SCHEMADIR   := docs/schemas
@@ -42,7 +41,7 @@ build:
 	$(PODMAN) build -t ctf/attacker:latest  $(LABDIR)/attacker
 
 ovs-up:
-	sudo $(LABDIR)/scripts/ovs-setup.sh
+	$(SUDO) $(LABDIR)/scripts/ovs-setup.sh
 
 ovs-down:
 	-$(OVS) del-br br-ctf
@@ -61,18 +60,18 @@ data-dirs:
 	chmod 0777 $(DATADIR)/loki $(DATADIR)/mimir
 
 deploy: build ovs-up data-dirs $(GRAFANA_PASS_FILE)
-	cd $(LABDIR) && GF_ADMIN_PASSWORD="$$(cat $(notdir $(GRAFANA_PASS_FILE)))" $(CLAB) deploy -t $(TOPO)
+	cd $(LABDIR) && $(SUDO) GF_ADMIN_PASSWORD="$$(cat $(notdir $(GRAFANA_PASS_FILE)))" containerlab deploy -t $(TOPO)
 	$(MAKE) post-deploy
 
 post-deploy:
-	sudo $(LABDIR)/scripts/post-deploy.sh
+	$(SUDO) $(LABDIR)/scripts/post-deploy.sh
 
 destroy:
 	cd $(LABDIR) && $(CLAB) destroy -t $(TOPO) --cleanup || true
 	$(MAKE) ovs-down
 
 purge-data:
-	sudo rm -rf $(DATADIR)
+	$(SUDO) rm -rf $(DATADIR)
 
 redeploy: destroy deploy
 

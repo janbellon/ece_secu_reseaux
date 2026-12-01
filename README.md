@@ -45,7 +45,9 @@ nix develop            # devShell avec containerlab, ovs, iptables, mmdc...
 Un module NixOS `nixosModules.ctf-lab` active podman et openvswitch sur la machine hote
 (a importer dans la configuration systeme).
 
-> Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` pour ces operations.
+> Containerlab et OVS necessitent les droits root : le Makefile utilise `sudo` en lui transmettant le
+> `PATH` courant, pour que les outils de `nix develop` restent accessibles en root. Podman doit venir
+> du systeme (module `nixosModules.ctf-lab`), car containerlab passe par son socket.
 > Les images custom sont construites dans le stockage root (`sudo podman`) pour etre vues par
 > containerlab.
 

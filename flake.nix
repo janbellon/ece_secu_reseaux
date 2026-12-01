@@ -13,13 +13,13 @@
       in
       {
         # Les outils offensifs sont dans le conteneur attacker, pas sur l'hote.
+        # podman vient du systeme (module ci-dessous) : containerlab utilise son socket.
         devShells.default = pkgs.mkShell {
           name = "ctf-secu-reseaux";
 
           packages = with pkgs; [
             containerlab
             openvswitch
-            podman
             iptables       # filtrage de eth0 dans les noeuds (post-deploy.sh)
             mermaid-cli
             yamllint
