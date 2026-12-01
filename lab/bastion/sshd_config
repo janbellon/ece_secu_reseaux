@@ -1,10 +1,8 @@
-# Configuration sshd du bastion.
-# Authentification par mot de passe activee (le compte de service utilise un mot de passe).
 Port 22
 PermitRootLogin no
 PasswordAuthentication yes
 PubkeyAuthentication yes
 PermitEmptyPasswords no
-# Journalisation detaillee (echecs et reussites) pour la detection cote monitoring.
+# VERBOSE : echecs et reussites journalises pour la detection.
 LogLevel VERBOSE
 Subsystem sftp internal-sftp

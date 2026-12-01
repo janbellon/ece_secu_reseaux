@@ -1,4 +1,3 @@
-# Fournisseur de tableaux de bord : charge les fichiers JSON du repertoire.
 apiVersion: 1
 
 providers:

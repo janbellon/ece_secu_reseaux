@@ -1,35 +1,29 @@
 #!/usr/bin/env bash
-# Etape 2 : exploration du service web.
-# Enumere les repertoires et liste le depot de paquets.
-set -uo pipefail
+# Etape 2 : enumeration du serveur web.
+set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-titre "Enumeration du serveur web http://$WEB"
+titre "Enumeration de http://$WEB"
 
-info "Page d'accueil :"
-curl -s "http://$WEB/" || true
+curl -fsS "http://$WEB/"
 
 info "Enumeration des repertoires"
 if command -v gobuster >/dev/null 2>&1; then
   gobuster dir -u "http://$WEB" -w wordlist.txt -q || true
 else
-  # Repli sans gobuster : on teste chaque entree de la liste avec curl.
-  info "(gobuster absent, repli sur curl)"
   while read -r mot; do
     [ -z "$mot" ] && continue
     code="$(curl -s -o /dev/null -w '%{http_code}' "http://$WEB/$mot")"
-    if [ "$code" != "404" ]; then
-      ok "/$mot -> HTTP $code"
-    fi
+    if [ "$code" != "404" ]; then ok "/$mot -> HTTP $code"; fi
   done < wordlist.txt
 fi
 
-info "Contenu du depot de paquets /repo/ (autoindex) :"
-curl -s "http://$WEB/repo/" || true
+info "Depot /repo/"
+curl -fsS "http://$WEB/repo/"
 
-info "Contenu du partage /files/ (autoindex) :"
-curl -s "http://$WEB/files/" || true
+info "Partage /files/"
+curl -fsS "http://$WEB/files/"
+curl -fsS "http://$WEB/files/notes.txt"
 
-ok "Enumeration terminee."
-info "Pistes : le depot /repo/ expose un paquet, et /files/ mentionne un dossier secret voisin."
+ok "Pistes : paquet apt-helper dans /repo/, dossier secret voisin de /files/."

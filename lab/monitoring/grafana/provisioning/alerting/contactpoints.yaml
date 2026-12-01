@@ -1,6 +1,6 @@
-# Point de contact des alertes.
-# Webhook local : en lab les alertes sont surtout visibles dans l'interface Alerting
-# de Grafana ; le webhook sert de point de livraison symbolique.
+# Point de contact volontairement factice : rien n'ecoute sur 9099, les alertes
+# se consultent dans Grafana (Alerting). Des erreurs d'envoi apparaissent donc
+# dans les logs de Grafana.
 apiVersion: 1
 
 contactPoints:

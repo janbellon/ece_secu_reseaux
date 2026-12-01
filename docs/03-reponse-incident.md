@@ -2,26 +2,36 @@
 
 ## Detection
 
-La stack de monitoring detecte chaque phase de l'attaque. Les regles d'alerte sont provisionnees
-dans `lab/monitoring/grafana/provisioning/alerting/rules.yaml` et visibles dans Grafana (section
+Les regles d'alerte sont provisionnees dans
+`lab/monitoring/grafana/provisioning/alerting/rules.yaml` et visibles dans Grafana (section
 Alerting). Le tableau de bord `CTF - Securite / Detection` affiche les memes signaux.
 
 | Phase d'attaque | Signal | Alerte |
 |-----------------|--------|--------|
-| Reconnaissance (nmap, enum) | pic de reponses HTTP 404 | Scan ou enumeration du serveur web |
-| Exploitation web (traversal) | motif `..` dans les acces nginx | Tentative de path traversal |
+| Reconnaissance (nmap) | pic de paquets rejetes par VyOS | Pic de flux rejetes par le pare-feu |
+| Reconnaissance (enum web) | plus de 10 reponses HTTP 4xx en 5 min | Scan ou enumeration du serveur web |
+| Exploitation web (traversal) | `..` ou forme encodee (`%2e%2e`...) dans les acces nginx | Tentative de path traversal |
 | Chaine d'appro (backdoor) | telechargement de `apt-helper_1.0_all.deb` | Telechargement du paquet backdoore |
-| Acces initial (bastion) | echecs d'authentification SSH | Force brute SSH sur le bastion |
+| Acces initial (bastion) | `Accepted password for` dans les logs sshd | Connexion SSH par mot de passe |
+| Acces initial (force brute) | echecs d'authentification SSH | Force brute SSH sur le bastion |
+| Elevation de privileges | `USER=root ; COMMAND=` dans les logs sudo | Commande sudo executee en root |
 
 Toutes les sources envoient leurs logs en syslog vers Alloy, qui les transmet a Loki. Les requetes
-LogQL utilisees par les alertes comptent les evenements sur une fenetre de 5 minutes.
+LogQL comptent les evenements sur une fenetre de 5 minutes. Une erreur d'evaluation (Loki
+indisponible) place la regle en erreur au lieu de la laisser au vert.
+
+Les notifications partent vers un webhook volontairement factice : les alertes se consultent dans
+Grafana.
 
 ## Plan de continuite et de reprise (PCA / PRA)
 
 ### Continuite (PCA)
 
-- Segmentation : la DMZ est isolee des VLANs users et admin par le pare-feu. Une compromission du
-  serveur web ne donne pas acces direct a la supervision.
+- Segmentation : la DMZ est isolee des VLANs users et admin par le pare-feu ; elle ne peut joindre
+  que le port syslog d'Alloy. Le reseau de gestion containerlab est coupe ou filtre dans chaque
+  noeud, donc une compromission du serveur web ou du bastion ne donne pas acces a la supervision.
+- Conservation des preuves : Loki et Mimir stockent dans `lab/data/`, qui survit a la destruction
+  du lab (retention 72 h).
 - Redondance applicative : les services exposes (web, bastion) peuvent etre redeployes a l'identique
   depuis les images du depot (`make build`), ce qui garantit un retour a un etat connu.
 - Sauvegarde de configuration : les configurations (VyOS, nginx, monitoring) sont versionnees dans le
@@ -32,10 +42,14 @@ LogQL utilisees par les alertes comptent les evenements sur une fenetre de 5 min
 Procedure de remise en service apres incident :
 
 1. Isoler le noeud compromis (couper son port OVS ou le VLAN concerne).
-2. Detruire et reconstruire l'environnement : `make destroy && make deploy`.
-3. Restaurer les configurations saines depuis Git.
-4. Rejouer les scripts d'attaque pour verifier que les failles sont corrigees.
-5. Verifier dans Grafana que les alertes ne se declenchent plus.
+2. Exporter les logs utiles depuis Grafana / Loki (ils restent dans `lab/data/`).
+3. Detruire et reconstruire l'environnement : `make destroy && make deploy`.
+4. Restaurer les configurations saines depuis Git.
+5. Rejouer les scripts d'attaque pour verifier que les failles sont corrigees.
+6. Verifier dans Grafana que les alertes ne se declenchent plus.
+
+Un simple redemarrage de noeud (`podman restart`) fait perdre son adresse IP et ses filtres, poses
+depuis l'hote : relancer `make post-deploy`, qui est idempotent.
 
 Objectifs indicatifs : RTO (temps de reprise) de l'ordre de quelques minutes grace au redeploiement
 automatise ; RPO (perte de donnees) nul pour la configuration (versionnee).
@@ -72,6 +86,6 @@ location /files/ {
 
 ## Ameliorations possibles
 
-- Ajouter un Alertmanager ou un canal de notification reel (mail, webhook actif).
-- Collecter des metriques systeme (node_exporter) sur chaque noeud vers Mimir.
+- Ajouter un canal de notification reel (mail, webhook actif).
+- Collecter des metriques par noeud (node_exporter) en plus de celles de l'hote.
 - Ajouter des regles de pare-feu de journalisation plus fines par service.

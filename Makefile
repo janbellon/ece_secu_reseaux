@@ -1,15 +1,10 @@
-# Makefile global du lab CTF securite reseaux.
-# Deploiement du lab, acces aux noeuds, compilation des schemas.
-#
-# Containerlab et OVS necessitent les droits root : les cibles concernees utilisent sudo.
-# Les images sont construites dans le stockage root pour etre vues par containerlab (sudo).
+# Containerlab et OVS demandent root : les images sont construites dans le
+# stockage root pour etre visibles par containerlab.
 
 SHELL := /bin/bash
 
-# Runtime containerlab.
 export CLAB_RUNTIME := podman
 
-# Outils (surchargeables).
 PODMAN      ?= sudo podman
 CLAB        ?= sudo -E containerlab
 OVS         ?= sudo ovs-vsctl
@@ -19,36 +14,54 @@ SCHEMADIR   := docs/schemas
 MMDC        ?= mmdc
 
 NODES := web bastion attacker grafana loki mimir alloy gw
+GRAFANA_PASS_FILE := $(LABDIR)/.grafana-admin-password
+DATADIR := $(LABDIR)/data
 
-.PHONY: help build ovs-up ovs-down deploy post-deploy destroy redeploy attack schemas lint clean $(addprefix shell-,$(NODES))
+# Les cibles shell-% ne doivent pas etre declarees .PHONY, sinon make ignore
+# la regle a motif.
+.PHONY: help build ovs-up ovs-down deploy post-deploy destroy redeploy attack \
+        schemas lint clean purge-data data-dirs grafana-password
 
 help:
 	@echo "Cibles disponibles :"
-	@echo "  make build        Construit les images web, bastion, attacker"
-	@echo "  make deploy       Construit, cree l'OVS, deploie le lab et applique VLANs/IP"
-	@echo "  make destroy      Detruit le lab et supprime le pont OVS"
-	@echo "  make redeploy     destroy puis deploy"
-	@echo "  make attack       Lance la chaine d'attaque depuis le noeud attacker"
-	@echo "  make shell-web    Ouvre un shell dans un noeud (web, bastion, attacker, gw, grafana...)"
-	@echo "  make schemas      Compile les schemas Mermaid en PNG (mmdc)"
-	@echo "  make lint         Verifie la syntaxe (yaml, shell)"
+	@echo "  make build             Construit les images web, bastion, attacker"
+	@echo "  make deploy            Construit, cree l'OVS, deploie le lab et applique VLANs/IP"
+	@echo "  make post-deploy       Reapplique VLANs, IP et isolation mgmt (apres un redemarrage de noeud)"
+	@echo "  make destroy           Detruit le lab et supprime le pont OVS (conserve les logs)"
+	@echo "  make purge-data        Supprime les donnees Loki/Mimir"
+	@echo "  make redeploy          destroy puis deploy"
+	@echo "  make attack            Lance la chaine d'attaque depuis le noeud attacker"
+	@echo "  make shell-<noeud>     Ouvre un shell dans un noeud ($(NODES))"
+	@echo "  make grafana-password  Affiche le mot de passe admin de Grafana"
+	@echo "  make schemas           Compile les schemas Mermaid en PNG"
+	@echo "  make lint              yamllint + shellcheck"
 
-# --- Construction des images custom ---
 build:
 	$(PODMAN) build -t ctf/web:latest       $(LABDIR)/web
 	$(PODMAN) build -t ctf/bastion:latest   $(LABDIR)/bastion
 	$(PODMAN) build -t ctf/attacker:latest  $(LABDIR)/attacker
 
-# --- Open vSwitch ---
 ovs-up:
 	sudo $(LABDIR)/scripts/ovs-setup.sh
 
 ovs-down:
 	-$(OVS) del-br br-ctf
 
-# --- Deploiement ---
-deploy: build ovs-up
-	cd $(LABDIR) && $(CLAB) deploy -t $(TOPO)
+$(GRAFANA_PASS_FILE):
+	@umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > $@
+	@echo "Mot de passe Grafana genere dans $@"
+
+grafana-password: $(GRAFANA_PASS_FILE)
+	@cat $(GRAFANA_PASS_FILE)
+
+# Loki et Mimir ne tournent pas avec le meme uid selon l'image : on ouvre les
+# droits plutot que de dependre de l'uid.
+data-dirs:
+	mkdir -p $(DATADIR)/loki $(DATADIR)/mimir
+	chmod 0777 $(DATADIR)/loki $(DATADIR)/mimir
+
+deploy: build ovs-up data-dirs $(GRAFANA_PASS_FILE)
+	cd $(LABDIR) && GF_ADMIN_PASSWORD="$$(cat $(notdir $(GRAFANA_PASS_FILE)))" $(CLAB) deploy -t $(TOPO)
 	$(MAKE) post-deploy
 
 post-deploy:
@@ -58,31 +71,28 @@ destroy:
 	cd $(LABDIR) && $(CLAB) destroy -t $(TOPO) --cleanup || true
 	$(MAKE) ovs-down
 
+purge-data:
+	sudo rm -rf $(DATADIR)
+
 redeploy: destroy deploy
 
-# --- Attaque ---
 attack:
 	$(PODMAN) exec -it clab-ctf-attacker bash -lc '/opt/attack/00_run_all.sh'
 
-# --- Acces aux noeuds (make shell-web, shell-bastion, ...) ---
 shell-%:
-	$(PODMAN) exec -it clab-ctf-$* sh -lc 'bash || sh'
+	$(PODMAN) exec -it clab-ctf-$* sh -lc 'command -v bash >/dev/null && exec bash || exec sh'
 
-# --- Schemas Mermaid -> PNG ---
 schemas:
 	@mkdir -p $(SCHEMADIR)/out
 	@for f in $(SCHEMADIR)/*.mmd; do \
 	  name=$$(basename $$f .mmd); \
 	  echo "Compilation $$name"; \
-	  $(MMDC) -i $$f -o $(SCHEMADIR)/out/$$name.png -p $(SCHEMADIR)/puppeteer-config.json; \
+	  $(MMDC) -i $$f -o $(SCHEMADIR)/out/$$name.png -p $(SCHEMADIR)/puppeteer-config.json || exit 1; \
 	done
 
-# --- Validation statique ---
 lint:
-	@command -v yamllint >/dev/null && yamllint -d relaxed $(LABDIR)/$(TOPO) || echo "yamllint absent"
-	@for s in $(LABDIR)/scripts/*.sh attack/*.sh $(LABDIR)/*/*.sh; do \
-	  bash -n $$s && echo "OK $$s"; \
-	done
+	yamllint -d relaxed $(LABDIR)/$(TOPO) $(LABDIR)/monitoring
+	shellcheck -x $(LABDIR)/scripts/*.sh $(LABDIR)/*/*.sh attack/*.sh
 
 clean:
 	rm -f $(SCHEMADIR)/out/*.png

@@ -3,15 +3,15 @@ flowchart TD
     R["1. Reconnaissance<br/>nmap -> web:80, bastion:22"]
     E["2. Enumeration web<br/>/repo/ et /files/ (autoindex)"]
     T["3a. Path traversal (alias nginx)<br/>/files../secret/creds.txt"]
-    D["3b. Analyse du .deb backdoore<br/>dpkg-deb -e (postinst)"]
     F1["FLAG 1<br/>flag{...dmz}"]
-    C["Identifiants fuites<br/>deploy / mot de passe"]
-    S["4a. SSH bastion (creds fuites)"]
-    F2["FLAG 2<br/>flag{...bastion}"]
+    D["3b. Analyse du .deb backdoore<br/>dpkg-deb -e (postinst)"]
+    C["Identifiants<br/>deploy / mot de passe"]
+    S["4a. SSH bastion"]
+    F2["FLAG 2<br/>flag{...fuit3es}"]
     P["4b. Privesc : sudo find -exec"]
-    F3["FLAG 3<br/>flag{...root}"]
+    F3["FLAG 3<br/>flag{...mdp}"]
 
     R --> E --> T --> F1
+    T -->|"indice : mot de passe dans le paquet"| D
     E --> D --> C
-    T --> C
     C --> S --> F2 --> P --> F3

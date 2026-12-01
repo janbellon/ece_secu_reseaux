@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# Variables et fonctions communes aux scripts d'attaque.
-# Les scripts sont concus pour s'executer depuis le conteneur "attacker" (VLAN users).
+# Commun aux scripts d'attaque, executes depuis le conteneur attacker.
 
-# Cibles du lab (DMZ).
 WEB="${WEB:-10.10.100.10}"
 BASTION="${BASTION:-10.10.100.20}"
+# Identifiants et flags transmis d'une etape a l'autre.
+STATE="${STATE:-/tmp/ctf-attack.env}"
 
-# Identifiants recoltes pendant l'attaque (remplis par 03_exploit_web.sh).
-DEPLOY_USER="${DEPLOY_USER:-deploy}"
-DEPLOY_PASS="${DEPLOY_PASS:-}"
+titre() { echo; echo ">> $*"; }
+info()  { echo "[*] $*"; }
+ok()    { echo "[+] $*"; }
+flag()  { echo "[FLAG] $*"; }
+die()   { echo "[-] $*" >&2; exit 1; }
 
-titre() {
-  echo ""
-  echo "=================================================================="
-  echo ">> $*"
-  echo "=================================================================="
+sauver() { printf '%s=%q\n' "$1" "$2" >> "$STATE"; }
+
+charger() {
+  # shellcheck disable=SC1090
+  [ -f "$STATE" ] && . "$STATE"
+  return 0
 }
-
-info() { echo "[*] $*"; }
-ok()   { echo "[+] $*"; }
-flag() { echo "[FLAG] $*"; }

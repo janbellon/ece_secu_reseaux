@@ -14,9 +14,9 @@ flowchart LR
     GW  -->|syslog 1514| ALL
 
     ALL -->|push logs| LOKI
-    ALL -->|remote_write metriques| MIM
+    ALL -->|"remote_write (alloy, hote)"| MIM
 
     LOKI --> GRAF
     MIM --> GRAF
 
-    GRAF -->|alertes| AL["Alarmes :<br/>scan, traversal, brute force SSH,<br/>download backdoor"]
+    GRAF -->|alertes| AL["Alarmes :<br/>scan, traversal, backdoor,<br/>SSH, sudo root, rejets pare-feu"]

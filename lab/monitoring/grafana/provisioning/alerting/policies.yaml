@@ -1,4 +1,3 @@
-# Politique de notification : route toutes les alertes vers le point de contact du lab.
 apiVersion: 1
 
 policies:

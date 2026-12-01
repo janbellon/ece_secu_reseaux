@@ -5,10 +5,9 @@ graph LR
     ADMIN["VLAN 20 admin<br/>monitoring"]
 
     USERS -->|"TCP 22 / 80 / 443"| DMZ
-    USERS -->|"TCP 3000 (Grafana)"| ADMIN
-    DMZ -->|"syslog 1514 / loki 3100 / mimir 9009"| ADMIN
+    DMZ -->|"syslog 1514 vers alloy"| ADMIN
     ADMIN -->|"administration (tout)"| DMZ
     ADMIN -->|"administration (tout)"| USERS
 
     DMZ -.->|bloque| USERS
-    USERS -.->|bloque sauf 3000| ADMIN
+    USERS -.->|bloque| ADMIN

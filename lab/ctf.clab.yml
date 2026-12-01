@@ -1,75 +1,48 @@
-# Topologie containerlab du lab CTF.
-# Runtime : podman (voir Makefile, variable CLAB_RUNTIME=podman).
-#
-# Plan d'adressage (plan de donnees, interface eth1 de chaque noeud) :
-#   VLAN 10  users  10.10.10.0/24   passerelle 10.10.10.1
-#   VLAN 20  admin  10.10.20.0/24   passerelle 10.10.20.1
-#   VLAN 100 dmz    10.10.100.0/24  passerelle 10.10.100.1
-#
-# Le switch est un pont Open vSwitch (br-ctf) cree AVANT le deploiement par
-# lab/scripts/ovs-setup.sh. Les tags VLAN et les IP des noeuds sont appliques
-# APRES le deploiement par lab/scripts/post-deploy.sh.
-#
-# Les noms des endpoints cote pont (p-web, p-bastion, ...) deviennent les noms
-# des ports OVS, ce qui permet de leur appliquer un tag VLAN de maniere fiable.
+# Plan de donnees sur eth1 :
+#   VLAN 10  users  10.10.10.0/24
+#   VLAN 20  admin  10.10.20.0/24
+#   VLAN 100 dmz    10.10.100.0/24
+# Le pont OVS est cree avant le deploiement (scripts/ovs-setup.sh) ; tags VLAN,
+# IP et isolation de eth0 sont appliques ensuite (scripts/post-deploy.sh), qui
+# suppose que le nom d'endpoint cote pont (p-web...) est le nom du port OVS.
 
 name: ctf
 
 mgmt:
-  # Reseau de gestion containerlab (interface eth0 de chaque noeud).
-  # Sert uniquement au controle (clab, pull d'images). Le trafic du lab passe par eth1.
   network: clab-ctf-mgmt
   ipv4-subnet: 172.30.0.0/24
 
 topology:
-  kinds:
-    linux:
-      # Capacites reseau necessaires pour configurer les interfaces plan de donnees.
-      cap-add:
-        - NET_ADMIN
-        - NET_RAW
-
   nodes:
-    # ---------------------------------------------------------------------
-    # Passerelle / pare-feu VyOS (routeur sur un baton)
-    # ---------------------------------------------------------------------
     gw:
       kind: vyosnetworks_vyos
-      # Image VyOS >= 1.5 a importer au prealable (voir README).
       image: vyos:1.5
+      # Adresse fixe, reprise en statique dans config.boot (pas de DHCP sur ce reseau).
+      mgmt-ipv4: 172.30.0.254
       startup-config: vyos/config.boot
 
-    # ---------------------------------------------------------------------
-    # Switch Open vSwitch (pont pre-cree par ovs-setup.sh)
-    # ---------------------------------------------------------------------
     br-ctf:
       kind: ovs-bridge
 
-    # ---------------------------------------------------------------------
-    # DMZ (VLAN 100) : services exposes et vulnerables
-    # ---------------------------------------------------------------------
     web:
       kind: linux
       image: ctf/web:latest
-      # Port web expose sur l'hote pour verification manuelle.
       ports:
-        - "8080:80"
+        - "127.0.0.1:8080:80"
 
     bastion:
       kind: linux
       image: ctf/bastion:latest
       ports:
-        - "2222:22"
+        - "127.0.0.1:2222:22"
 
-    # ---------------------------------------------------------------------
-    # Admin (VLAN 20) : stack de monitoring
-    # ---------------------------------------------------------------------
     loki:
       kind: linux
       image: grafana/loki:3.1.1
       cmd: "-config.file=/etc/loki/loki-config.yml"
       binds:
         - monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+        - data/loki:/loki
 
     mimir:
       kind: linux
@@ -77,10 +50,11 @@ topology:
       cmd: "-config.file=/etc/mimir/mimir-config.yml"
       binds:
         - monitoring/mimir/mimir-config.yml:/etc/mimir/mimir-config.yml:ro
+        - data/mimir:/data
 
     alloy:
       kind: linux
-      image: grafana/alloy:v1.3.1
+      image: grafana/alloy:v1.8.1
       cmd: "run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy /etc/alloy/config.alloy"
       binds:
         - monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
@@ -90,36 +64,37 @@ topology:
       image: grafana/grafana:11.2.0
       env:
         GF_SECURITY_ADMIN_USER: admin
-        GF_SECURITY_ADMIN_PASSWORD: admin
+        # Fourni par le Makefile (lab/.grafana-admin-password).
+        GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD}
         GF_USERS_ALLOW_SIGN_UP: "false"
       ports:
-        - "3000:3000"
+        - "127.0.0.1:3000:3000"
       binds:
         - monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
         - monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
-    # ---------------------------------------------------------------------
-    # Users (VLAN 10) : poste de l'attaquant
-    # ---------------------------------------------------------------------
     attacker:
       kind: linux
       image: ctf/attacker:latest
-      # Conserve le conteneur actif.
+      # NET_RAW pour les scans SYN de nmap. Les autres noeuds n'ont aucune
+      # capacite reseau : leur IP est posee depuis l'hote.
+      cap-add:
+        - NET_ADMIN
+        - NET_RAW
       cmd: "sleep infinity"
       binds:
-        # Scripts d'attaque disponibles dans le conteneur (chemin relatif au clab.yml).
         - ../attack:/opt/attack:ro
 
   links:
-    # Trunk VyOS <-> OVS (transporte les VLANs 10, 20, 100 tagges).
+    # Trunk vers VyOS
     - endpoints: ["gw:eth1", "br-ctf:p-gw"]
-    # Acces DMZ (VLAN 100)
+    # DMZ
     - endpoints: ["web:eth1", "br-ctf:p-web"]
     - endpoints: ["bastion:eth1", "br-ctf:p-bastion"]
-    # Acces Admin (VLAN 20)
+    # Admin
     - endpoints: ["loki:eth1", "br-ctf:p-loki"]
     - endpoints: ["mimir:eth1", "br-ctf:p-mimir"]
     - endpoints: ["alloy:eth1", "br-ctf:p-alloy"]
     - endpoints: ["grafana:eth1", "br-ctf:p-grafana"]
-    # Acces Users (VLAN 10)
+    # Users
     - endpoints: ["attacker:eth1", "br-ctf:p-attacker"]

@@ -39,7 +39,7 @@ Sur la machine hote (NixOS recommande) :
 Le `flake.nix` fournit le tout :
 
 ```
-nix develop            # devShell avec containerlab, ovs, mmdc, nmap, gobuster, dpkg...
+nix develop            # devShell avec containerlab, ovs, iptables, mmdc...
 ```
 
 Un module NixOS `nixosModules.ctf-lab` active podman et openvswitch sur la machine hote
@@ -63,16 +63,21 @@ make shell-attacker    # shell dans le poste attaquant
 make attack            # enchaine la chaine d'attaque et affiche les trois flags
 ```
 
-Acces aux interfaces (depuis l'hote) :
+Acces aux interfaces, depuis l'hote uniquement (ports publies sur 127.0.0.1) :
 
-- Grafana : http://localhost:3000 (admin / admin)
-- Web (verification) : http://localhost:8080
-- Bastion (verification) : `ssh deploy@localhost -p 2222`
+- Grafana : http://localhost:3000 (`admin`, mot de passe genere au premier deploiement :
+  `make grafana-password`)
+- Web : http://localhost:8080
+- Bastion : `ssh deploy@localhost -p 2222`
+
+Les adresses IP, tags VLAN et filtres du reseau de gestion sont poses depuis l'hote apres le
+deploiement. Ils sont perdus si un noeud redemarre : relancer alors `make post-deploy`.
 
 Arret :
 
 ```
 make destroy           # detruit le lab et supprime le pont OVS
+make purge-data        # supprime aussi les logs Loki / metriques Mimir (lab/data/)
 ```
 
 ## Attaque et flags
@@ -86,14 +91,14 @@ fuites), un en root (privesc sudo).
 ## Structuration du projet
 
 ```
-flake.nix                 devShell + module NixOS (outils de deploiement et d'attaque)
+flake.nix                 devShell + module NixOS (outils de deploiement)
 Makefile                  deploiement, acces aux noeuds, compilation des schemas
 README.md                 ce fichier
 lab/
   ctf.clab.yml            topologie containerlab (podman)
   scripts/
     ovs-setup.sh          cree le pont OVS (avant deploiement)
-    post-deploy.sh        applique les VLANs et les IP (apres deploiement)
+    post-deploy.sh        VLANs, IP, isolation du reseau mgmt (apres deploiement)
   vyos/config.boot        routage, NAT, pare-feu VyOS
   web/                    serveur nginx + depot apt + paquet backdoore (Dockerfile, nginx.conf...)
   bastion/                bastion Alpine SSH (Dockerfile, sshd_config, sudoers, entrypoint)

@@ -15,8 +15,14 @@ L'infrastructure repose sur un routeur sur un baton :
 - une passerelle **VyOS** route entre les VLANs via des sous-interfaces 802.1q, applique le pare-feu
   et le NAT de sortie.
 
-Le plan de donnees utilise l'interface `eth1` de chaque noeud. L'interface `eth0` reste dediee au
-reseau de gestion de containerlab.
+Le plan de donnees utilise l'interface `eth1` de chaque noeud. L'interface `eth0` est reliee au
+reseau de gestion de containerlab, qui contournerait le pare-feu : `post-deploy.sh` la coupe sur les
+noeuds sans port publie (attacker, loki, mimir, alloy) et la filtre sur les autres (web, bastion,
+grafana) pour n'accepter que les connexions de l'hote vers le port publie. Les noeuds n'ont aucune
+capacite reseau (sauf attacker, pour nmap) : un root dans un conteneur ne peut pas lever ce filtre.
+
+Le pont OVS est cree en `fail-mode secure` sans aucun flux : il ne commute rien tant que les tags
+VLAN ne sont pas poses, ce qui evite une fenetre en L2 plat pendant le deploiement.
 
 ## Segmentation reseau
 
@@ -39,13 +45,16 @@ Le pare-feu VyOS applique une politique de transit **par defaut en rejet**, avec
 explicites (fichier `lab/vyos/config.boot`) :
 
 - users -> dmz : TCP 22, 80, 443 (acces aux services exposes) ;
-- users -> admin : TCP 3000 uniquement (consultation de Grafana) ;
-- dmz -> admin : syslog 1514, Loki 3100, Mimir 9009 (remontee des logs/metriques) ;
+- dmz -> admin : syslog 1514 vers Alloy (10.10.20.13) uniquement ;
 - admin -> tout : administration ;
-- le trafic rejete est journalise (regle 900 avec `log`).
+- le trafic rejete est journalise (regle 900 avec `log`) et exploite par Grafana.
 
-Cette segmentation limite la propagation : depuis la DMZ compromise, l'attaquant ne peut pas
-rebondir librement vers le VLAN users, et l'acces au VLAN admin est restreint.
+Le VLAN users n'a aucun acces au VLAN admin : Grafana se consulte depuis l'hote
+(`127.0.0.1:3000`). Depuis la DMZ compromise, l'attaquant ne peut que pousser du syslog vers Alloy ;
+Loki et Mimir (API sans authentification) restent hors d'atteinte.
+
+Le NAT de sortie ne sert en pratique qu'au VLAN admin : aucune regle n'autorise users ou dmz vers
+`eth0`.
 
 ## Monitoring
 
@@ -53,12 +62,15 @@ rebondir librement vers le VLAN users, et l'acces au VLAN admin est restreint.
 
 La stack de supervision est integree au lab :
 
-- **Alloy** recoit les logs en syslog (UDP/TCP 1514) depuis le serveur web, le bastion et VyOS ;
-- il pousse les logs vers **Loki** et ses metriques vers **Mimir** ;
+- **Alloy** recoit les logs en syslog (UDP/TCP 1514) depuis le serveur web, le bastion et VyOS, et
+  en extrait les labels `app` (tag syslog) et `host` ;
+- il pousse les logs vers **Loki**, ses metriques et celles de l'hote (`prometheus.exporter.unix`)
+  vers **Mimir** ;
 - **Grafana** expose un tableau de bord de securite et des regles d'alerte provisionnees.
 
-Le serveur web envoie ses logs nginx directement en syslog ; le bastion transfere ses logs via
-busybox `syslogd -R` ; VyOS envoie ses logs de pare-feu.
+Le serveur web envoie ses logs nginx directement en syslog ; le bastion les relaie avec rsyslog ;
+VyOS envoie ses logs de pare-feu. Loki et Mimir stockent dans `lab/data/` (bind) : les donnees
+survivent a `make destroy` pour l'analyse post-incident, avec une retention Loki de 72 h.
 
 ## Vulnerabilites volontaires
 
@@ -78,19 +90,20 @@ location /files {
 
 Cette configuration permet de remonter d'un niveau avec `/files../` et d'atteindre le parent de
 `/var/www/files`, ou se trouve le repertoire `secret/`. Le fichier `secret/creds.txt` contient le
-**flag 1** et les identifiants du bastion.
+**flag 1**, le nom du compte du bastion et l'indication que son mot de passe se trouve dans le
+paquet `apt-helper`.
 
 ### V2 - Depot apt expose avec paquet backdoore
 
 L'`autoindex` est actif sur `/repo/`, ce qui expose le depot de paquets. Le paquet `apt-helper_1.0`
 a ete remplace par une version dont le script `postinst` a ete backdoore (voir `lab/web/build-deb.sh`).
-L'analyse du paquet (`dpkg-deb -e`) revele les identifiants du compte de service. Cela illustre une
-compromission de chaine d'approvisionnement.
+L'analyse du paquet (`dpkg-deb -e`) est le seul moyen d'obtenir le mot de passe du compte de
+service. Cela illustre une compromission de chaine d'approvisionnement.
 
 ### V3 - Bastion SSH : identifiants faibles et privesc sudo (narratif CVE-2026-123158)
 
 Le bastion Alpine (`lab/bastion/`) utilise un compte de service `deploy` dont le mot de passe est
-fuite (reutilisation depuis le serveur web). Le **flag 2** se trouve dans son home.
+embarque dans le paquet backdoore. Le **flag 2** se trouve dans son home.
 
 Une regle sudo dangereuse (`lab/bastion/sudoers.d/ctf`) autorise `deploy` a lancer `find` en root
 sans mot de passe. `find -exec` permet d'executer une commande arbitraire et de lire le **flag 3**

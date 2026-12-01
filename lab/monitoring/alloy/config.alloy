@@ -1,11 +1,21 @@
-// Configuration Grafana Alloy : collecteur central du lab.
-// Recoit les logs en syslog (depuis web, bastion, vyos), les envoie a Loki,
-// et pousse ses propres metriques vers Mimir.
+// Collecteur central : syslog (web, bastion, VyOS) vers Loki, metriques vers Mimir.
 
-// -- Reception des logs syslog (UDP et TCP, port 1514) --
+// Sans ces regles, le tag syslog (nginx_access, sshd...) et le nom d'hote sont
+// perdus : ils ne figurent pas dans la ligne stockee par Loki.
+loki.relabel "syslog" {
+  forward_to = []
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__syslog_message_hostname"]
+    target_label  = "host"
+  }
+}
+
+// Port 1514 pour qu'Alloy n'ait pas besoin de root.
 loki.source.syslog "lab" {
-  // nginx, busybox syslogd et VyOS emettent du syslog RFC3164 (format BSD).
-  // Port non privilegie 1514 (Alloy peut tourner sans droits root).
   listener {
     address       = "0.0.0.0:1514"
     protocol      = "udp"
@@ -18,25 +28,26 @@ loki.source.syslog "lab" {
     syslog_format = "rfc3164"
     labels        = { job = "syslog" }
   }
-  forward_to = [loki.write.default.receiver]
+  relabel_rules = loki.relabel.syslog.rules
+  forward_to    = [loki.write.default.receiver]
 }
 
-// -- Envoi des logs vers Loki (VLAN admin) --
 loki.write "default" {
   endpoint {
     url = "http://10.10.20.11:3100/loki/api/v1/push"
   }
 }
 
-// -- Metriques : Alloy scrute ses propres metriques... --
-prometheus.scrape "self" {
-  targets = [
-    { "__address__" = "127.0.0.1:12345", "job" = "alloy" },
-  ]
+prometheus.exporter.self "alloy" { }
+
+// Vue du noyau depuis le conteneur : charge, memoire, reseau de l'hote.
+prometheus.exporter.unix "node" { }
+
+prometheus.scrape "metrics" {
+  targets    = array.concat(prometheus.exporter.self.alloy.targets, prometheus.exporter.unix.node.targets)
   forward_to = [prometheus.remote_write.mimir.receiver]
 }
 
-// -- ...et les pousse vers Mimir (VLAN admin) --
 prometheus.remote_write "mimir" {
   endpoint {
     url = "http://10.10.20.12:9009/api/v1/push"
