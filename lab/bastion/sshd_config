@@ -1,0 +1,8 @@
+Port 22
+PermitRootLogin no
+PasswordAuthentication yes
+PubkeyAuthentication yes
+PermitEmptyPasswords no
+# VERBOSE : echecs et reussites journalises pour la detection.
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

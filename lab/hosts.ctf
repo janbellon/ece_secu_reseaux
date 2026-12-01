@@ -1,0 +1,6 @@
+# Enregistrements du lab, ajoutes aux /etc/hosts par post-deploy.sh.
+# Colonne 1 : adresse vue par les conteneurs (VLAN). Colonne 2 : adresse vue
+# par l'hote (reseau de gestion, mgmt-ipv4 dans ctf.clab.yml).
+# lab           hote          noms
+10.10.100.30    172.30.0.230  apt.ctf.local grafana.ctf.local
+10.10.100.20    172.30.0.220  bastion.ctf.local

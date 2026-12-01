@@ -1,0 +1,14 @@
+# Point de contact volontairement factice : rien n'ecoute sur 9099, les alertes
+# se consultent dans Grafana (Alerting). Des erreurs d'envoi apparaissent donc
+# dans les logs de Grafana.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ctf-webhook
+    receivers:
+      - uid: ctf-webhook-1
+        type: webhook
+        settings:
+          url: http://127.0.0.1:9099/ctf-alert
+          httpMethod: POST

@@ -1,0 +1,5 @@
+.vscode
+lab/data/
+lab/.grafana-admin-password
+lab/pki/
+lab/clab-ctf/

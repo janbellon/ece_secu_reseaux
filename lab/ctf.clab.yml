@@ -1,0 +1,140 @@
+# Plan de donnees sur eth1 :
+#   VLAN 10  users  10.10.10.0/24
+#   VLAN 20  admin  10.10.20.0/24
+#   VLAN 100 dmz    10.10.100.0/24
+# Le pont OVS est cree avant le deploiement (scripts/ovs-setup.sh) ; tags VLAN,
+# IP et isolation de eth0 sont appliques ensuite (scripts/post-deploy.sh), qui
+# suppose que le nom d'endpoint cote pont (p-web...) est le nom du port OVS.
+
+name: ctf
+
+mgmt:
+  network: clab-ctf-mgmt
+  # Nom impose : sinon containerlab cherche br-<id> (convention Docker). Reseau
+  # et pont sont crees a l'avance par "make mgmt-up" (podman les cree trop tard).
+  bridge: br-clab-ctf
+  ipv4-subnet: 172.30.0.0/24
+
+topology:
+  nodes:
+    gw:
+      kind: vyosnetworks_vyos
+      image: localhost/vyos:1.5
+      # L'image importee depuis l'ISO n'a pas de commande par defaut.
+      cmd: /sbin/init
+      # Le kind monte lui-meme /lib/modules de l'hote (lien a creer sur NixOS,
+      # voir nixosModules.ctf-lab).
+      # Adresse fixe, reprise en statique dans config.boot (pas de DHCP sur ce reseau).
+      mgmt-ipv4: 172.30.0.254
+      startup-config: vyos/config.boot
+
+    br-ctf:
+      kind: ovs-bridge
+
+    # Seul point d'entree HTTP(S) : apt.ctf.local et grafana.ctf.local.
+    lb:
+      kind: linux
+      image: haproxy:3.0-alpine
+      # Root au demarrage pour lire la cle et ecouter sur 80/443 ; haproxy.cfg
+      # repasse ensuite en utilisateur haproxy.
+      user: root
+      # Adresse fixe, joignable depuis l'hote (lab/hosts.ctf, colonne hote).
+      # Pas de port publie : le DNAT de podman vers 127.0.0.1 ne fonctionne pas
+      # sur un pont pre-cree.
+      mgmt-ipv4: 172.30.0.230
+      binds:
+        - lb/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+        - pki/haproxy.pem:/usr/local/etc/haproxy/haproxy.pem:ro
+
+    web:
+      kind: linux
+      image: localhost/ctf/web:latest
+
+    bastion:
+      kind: linux
+      image: localhost/ctf/bastion:latest
+      mgmt-ipv4: 172.30.0.220
+
+    loki:
+      kind: linux
+      image: grafana/loki:3.1.1
+      cmd: "-config.file=/etc/loki/loki-config.yml"
+      binds:
+        - monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+        - data/loki:/loki
+
+    mimir:
+      kind: linux
+      image: grafana/mimir:2.13.0
+      cmd: "-config.file=/etc/mimir/mimir-config.yml"
+      binds:
+        - monitoring/mimir/mimir-config.yml:/etc/mimir/mimir-config.yml:ro
+        - data/mimir:/data
+
+    alloy:
+      kind: linux
+      image: grafana/alloy:v1.8.1
+      cmd: "run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy /etc/alloy/config.alloy"
+      binds:
+        - monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+
+    grafana:
+      kind: linux
+      image: grafana/grafana:11.2.0
+      env:
+        GF_SECURITY_ADMIN_USER: admin
+        # Fourni par le Makefile (lab/.grafana-admin-password).
+        GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD}
+        GF_USERS_ALLOW_SIGN_UP: "false"
+        GF_SERVER_DOMAIN: grafana.ctf.local
+        GF_SERVER_ROOT_URL: https://grafana.ctf.local/
+        # Lab sans Internet : aucun appel sortant vers grafana.com.
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+        GF_NEWS_NEWS_FEED_ENABLED: "false"
+        GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      binds:
+        - monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+        - monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+    attacker:
+      kind: linux
+      image: localhost/ctf/attacker:latest
+      # NET_RAW pour les scans SYN de nmap. Les autres noeuds n'ont aucune
+      # capacite reseau : leur IP est posee depuis l'hote.
+      cap-add:
+        - NET_ADMIN
+        - NET_RAW
+      cmd: "sleep infinity"
+      binds:
+        - ../attack:/opt/attack:ro
+        # Confiance dans la CA du lab (make pki). Les noms ctf.local sont
+        # ajoutes a /etc/hosts par post-deploy.sh.
+        - pki/ca.crt:/usr/local/share/ca-certificates/ctf-ca.crt:ro
+
+  # MTU 1500 partout : containerlab met 9500 par defaut alors que VyOS reste a
+  # 1500. Les grosses reponses (Grafana via VyOS) etaient jetees sans ICMP.
+  links:
+    # Trunk vers VyOS
+    - endpoints: ["gw:eth1", "br-ctf:p-gw"]
+      mtu: 1500
+    # DMZ
+    - endpoints: ["lb:eth1", "br-ctf:p-lb"]
+      mtu: 1500
+    - endpoints: ["web:eth1", "br-ctf:p-web"]
+      mtu: 1500
+    - endpoints: ["bastion:eth1", "br-ctf:p-bastion"]
+      mtu: 1500
+    # Admin
+    - endpoints: ["loki:eth1", "br-ctf:p-loki"]
+      mtu: 1500
+    - endpoints: ["mimir:eth1", "br-ctf:p-mimir"]
+      mtu: 1500
+    - endpoints: ["alloy:eth1", "br-ctf:p-alloy"]
+      mtu: 1500
+    - endpoints: ["grafana:eth1", "br-ctf:p-grafana"]
+      mtu: 1500
+    # Users
+    - endpoints: ["attacker:eth1", "br-ctf:p-attacker"]
+      mtu: 1500

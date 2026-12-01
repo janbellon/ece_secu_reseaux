@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Depot interne - apt.ctf.local</title>
+</head>
+<body>
+  <h1>Depot de paquets interne</h1>
+  <p>Ce serveur heberge le depot Debian de l'infrastructure.</p>
+  <ul>
+    <li><a href="/debian/">/debian/</a> - depot apt</li>
+    <li><a href="/files/">/files/</a> - fichiers partages de l'equipe</li>
+  </ul>
+  <p>Configuration d'un poste :</p>
+  <pre>
+curl -fsSL https://apt.ctf.local/debian/ctf-archive-keyring.gpg -o /etc/apt/keyrings/ctf.gpg
+echo "deb [signed-by=/etc/apt/keyrings/ctf.gpg] https://apt.ctf.local/debian bookworm main" \
+  > /etc/apt/sources.list.d/ctf.list
+apt update &amp;&amp; apt install apt-helper
+  </pre>
+  <p>Acces reserve a l'equipe d'exploitation.</p>
+</body>
+</html>

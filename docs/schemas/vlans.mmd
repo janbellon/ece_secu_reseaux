@@ -1,0 +1,16 @@
+%% Segmentation en VLANs et role de chaque zone
+graph LR
+    subgraph V10["VLAN 10 users"]
+        A["Postes utilisateurs<br/>(attaquant)"]
+    end
+    subgraph V20["VLAN 20 admin"]
+        M["Supervision<br/>Grafana / Loki / Mimir / Alloy"]
+    end
+    subgraph V100["VLAN 100 dmz"]
+        S["Services exposes<br/>web + bastion"]
+    end
+    GW["VyOS<br/>routage inter-VLAN<br/>pare-feu + NAT"]
+
+    A --- GW
+    M --- GW
+    S --- GW

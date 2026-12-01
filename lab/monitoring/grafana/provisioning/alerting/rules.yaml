@@ -1,0 +1,212 @@
+# Alertes Grafana sur Loki : comptage sur 5 minutes et seuil.
+# execErrState: Error pour qu'une panne de Loki ne passe pas l'alerte au vert.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: ctf-detection
+    folder: CTF
+    interval: 1m
+    rules:
+      - uid: ctf-ssh-bruteforce
+        title: Force brute SSH sur le bastion
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          phase: acces-initial
+        annotations:
+          summary: "Nombre eleve d'echecs d'authentification SSH."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "Failed password" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [10] }
+
+      - uid: ctf-ssh-login
+        title: Connexion SSH par mot de passe sur le bastion
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          phase: acces-initial
+        annotations:
+          summary: "Session SSH ouverte par mot de passe (le compte deploy ne devrait pas se connecter interactivement)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "Accepted password for" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: ctf-sudo-root
+        title: Commande sudo executee en root sur le bastion
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          phase: elevation-privileges
+        annotations:
+          summary: "Commande lancee en root via sudo (regle NOPASSWD find)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "USER=root" |= "COMMAND=" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: ctf-web-scan
+        title: Scan ou enumeration du serveur web
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          phase: reconnaissance
+        annotations:
+          summary: "Pic de reponses HTTP 4xx (nmap, enumeration de repertoires)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog", app="nginx_access"} |~ `HTTP/[0-9.]+" 40[0345] ` [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [10] }
+
+      - uid: ctf-path-traversal
+        title: Tentative de path traversal sur le serveur web
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          phase: exploitation
+        annotations:
+          summary: "Motif de remontee de repertoire (.. ou forme encodee) dans les acces web."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog", app="nginx_access"} |~ `(?i)(\.\.|%2e%2e|%2e\.|\.%2e)` [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: ctf-backdoor-download
+        title: Telechargement du paquet apt backdoore
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+          phase: exploitation
+        annotations:
+          summary: "Le paquet apt-helper backdoore a ete telecharge depuis le depot."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog", app="nginx_access"} |= "apt-helper_1.0_all.deb" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: ctf-firewall-drops
+        title: Pic de flux rejetes par le pare-feu
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          phase: reconnaissance
+        annotations:
+          summary: "Nombreux paquets rejetes par VyOS (balayage de ports ou tentative de rebond)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({job="syslog"} |= "FWD-filter" [5m]))'
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [20] }

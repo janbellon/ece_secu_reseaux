@@ -1,0 +1,25 @@
+%% Flux autorises par le pare-feu VyOS (politique par defaut : drop)
+graph LR
+    USERS["VLAN 10 users"]
+    LB["lb HAProxy<br/>10.10.100.30"]
+    BAS["bastion<br/>10.10.100.20"]
+    WEB["web<br/>10.10.100.10"]
+    ADMIN["VLAN 20 admin<br/>monitoring"]
+
+    subgraph DMZ["VLAN 100 dmz"]
+        LB
+        BAS
+        WEB
+    end
+
+    USERS -->|"TCP 80 / 443"| LB
+    USERS -->|"TCP 22"| BAS
+    LB -->|"meme VLAN"| WEB
+    LB -->|"TCP 3000 (Grafana)"| ADMIN
+    DMZ -->|"syslog 1514 vers alloy"| ADMIN
+    ADMIN -->|"administration (tout)"| DMZ
+    ADMIN -->|"administration (tout)"| USERS
+
+    USERS -.->|bloque| WEB
+    USERS -.->|bloque| ADMIN
+    DMZ -.->|bloque| USERS
